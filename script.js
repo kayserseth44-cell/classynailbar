@@ -30,10 +30,10 @@
   addEventListener("keydown", (e) => {
     if (e.key === "Escape" && nav.classList.contains("open")) { setMenu(false); menu.focus(); }
   });
-  matchMedia("(min-width: 861px)").addEventListener("change", () => setMenu(false));
+  matchMedia("(min-width: 900px)").addEventListener("change", () => setMenu(false));
 
   /* Ticked treatments and a chosen look go into the WhatsApp message */
-  const boxes = $$(".prices input");
+  const boxes = $$(".menu input");
   let look = "";
   const update = () => {
     const on = boxes.filter((b) => b.checked);
@@ -43,7 +43,11 @@
       on.map((b) => `- ${b.dataset.group}: ${b.dataset.name} (${b.dataset.price})`).join("\n");
     $$("[data-msg]").forEach((el) => (el.textContent = msg));
     $$("[data-wa]").forEach((a) => (a.href = `https://wa.me/${a.dataset.wa}?text=${encodeURIComponent(msg)}`));
-    $("#float-text").textContent = on.length ? `Book ${on.length} on WhatsApp` : "Book on WhatsApp";
+    $("#bar-count").textContent = on.length ? `${on.length} chosen` : "";
+    $("#chosen").textContent = on.length
+      ? "Chosen: " + on.map((b) => b.dataset.name).join(", ") + "."
+      : "Choose your treatments and they’ll be added to your WhatsApp message.";
+    $("#chosen-acts").hidden = !on.length;
     $$(".clear").forEach((b) => (b.hidden = !on.length && !look));
     try {
       sessionStorage.setItem("cnb-picks", JSON.stringify(on.map((b) => b.id)));
@@ -55,21 +59,19 @@
     const saved = JSON.parse(sessionStorage.getItem("cnb-picks")) || [];
     boxes.forEach((b) => (b.checked = saved.includes(b.id)));
   } catch {}
-  boxes.forEach((b) => (b.onchange = () => {
-    update();
-    if (!calm.matches) $("#float").animate([{ scale: 1 }, { scale: 1.06 }, { scale: 1 }], { duration: 320, easing: "ease-out" });
-  }));
+  boxes.forEach((b) => (b.onchange = update));
   $$(".clear").forEach((c) => (c.onclick = () => {
     boxes.forEach((b) => (b.checked = false));
     look = "";
     update();
-    (sheet.open ? $("#close") : boxes[0]).focus({ preventScroll: true });
+    (sheet.open ? $("#close") : $("[role=tab][aria-selected=true]")).focus({ preventScroll: true });
   }));
   update();
 
   /* Photo viewer: the tapped photo grows into a swipeable strip of every set */
   const viewer = $("#viewer"), strip = $("#strip");
   const slides = [...strip.children], thumbs = $$("[data-open]");
+  const thumbFor = (i) => thumbs.find((b) => +b.dataset.open === i);
   let at = 0;
   const mark = (i) => {
     at = i;
@@ -107,7 +109,7 @@
     morph(b.querySelector("img"), () => { viewer.showModal(); go(i); slideImg().loading = "eager"; }, slideImg);
   }));
   const shut = () => {
-    const thumb = thumbs[at];
+    const thumb = thumbFor(at);
     const img = slideImg();
     morph(thumb && img, () => {
       viewer.close();
@@ -130,28 +132,40 @@
     sheet.showModal();
   };
 
-  /* Price list: show which category is on screen */
-  const chips = $$(".chips a");
-  const cats = new IntersectionObserver((list) => {
-    for (const x of list) if (x.isIntersecting) for (const c of chips) {
-      const on = c.hash === "#" + x.target.id;
-      on ? c.setAttribute("aria-current", "true") : c.removeAttribute("aria-current");
-      if (on) c.parentNode.scrollTo({ left: c.offsetLeft - 20, behavior: calm.matches ? "instant" : "smooth" });
+  /* Treatment menu: one category open at a time */
+  const tabs = $$("[role=tab]");
+  const show = (t) => {
+    for (const x of tabs) {
+      const on = x === t;
+      x.setAttribute("aria-selected", on);
+      x.tabIndex = on ? 0 : -1;
+      $("#" + x.getAttribute("aria-controls")).classList.toggle("on", on);
     }
-  }, { rootMargin: "-25% 0px -65%" });
-  $$(".prices fieldset").forEach((f) => cats.observe(f));
+  };
+  tabs.forEach((t, i) => {
+    t.onclick = () => show(t);
+    t.onkeydown = (e) => {
+      const to = { ArrowRight: i + 1, ArrowLeft: i - 1, Home: 0, End: tabs.length - 1 }[e.key];
+      if (to === undefined) return;
+      e.preventDefault();
+      const n = tabs[(to + tabs.length) % tabs.length];
+      show(n);
+      n.focus();
+    };
+  });
+  show(tabs[0]);
 
   /* Every Book button opens the number chooser. Without script they jump to #book. */
   $$("[data-book]").forEach((a) => (a.onclick = (e) => { e.preventDefault(); sheet.showModal(); }));
   $("#close").onclick = () => sheet.close();
   sheet.onclick = (e) => { if (e.target === sheet || e.target.closest("[data-wa]")) sheet.close(); };
 
-  /* The floating button steps aside while another booking button is on screen */
+  /* The phone booking bar steps aside where the page already offers booking */
   const inView = new Set();
   const watch = new IntersectionObserver((list) => {
     for (const x of list) x.isIntersecting ? inView.add(x.target) : inView.delete(x.target);
-    $("#float").classList.toggle("away", inView.size > 0);
+    $("#bar").classList.toggle("away", inView.size > 0);
   });
-  watch.observe($(".hero .acts"));
-  watch.observe($("#book .nums"));
+  watch.observe($("#home"));
+  watch.observe($("#pair"));
 }
